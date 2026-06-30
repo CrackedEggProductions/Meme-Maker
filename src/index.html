@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Meme Builder</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="hero">
+        <div class="hero-copy-wrap">
+          <p class="eyebrow">Standalone Tool</p>
+          <h1>Meme Builder</h1>
+          <p class="hero-copy">Build captioned memes with the Frame Maker runtime, without threading it through Omelette.</p>
+        </div>
+        <div class="hero-tools">
+          <div class="hero-note">
+            <strong>Flow</strong>
+            <span>Choose one image or generate a text card, tune the frame, preview the result, then save the PNG.</span>
+          </div>
+          <button id="theme-toggle-button" class="button button-secondary theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">&#9790;</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="panel controls-panel controls-panel-primary">
+          <div class="section-block">
+            <div class="section-head">
+              <div>
+                <h2>Source</h2>
+                <p class="muted">Use an uploaded image or generate a plain text card and frame that instead.</p>
+              </div>
+              <button id="choose-image-button" class="button button-secondary" type="button">Choose Image</button>
+            </div>
+            <label>
+              Source mode
+              <select id="source-mode">
+                <option value="image">Image</option>
+                <option value="text">Text card</option>
+              </select>
+            </label>
+            <div id="source-path" class="path-pill">No image selected</div>
+            <div id="text-source-controls" class="stack hidden">
+              <label>
+                Card text
+                <textarea id="source-text" rows="6" placeholder="Type the words you want turned into the image"></textarea>
+              </label>
+              <div class="two-up">
+                <label>
+                  Canvas width
+                  <input id="source-canvas-width" type="number" min="400" max="2400" step="10" value="1080" />
+                </label>
+                <label>
+                  Canvas height
+                  <input id="source-canvas-height" type="number" min="400" max="2400" step="10" value="1080" />
+                </label>
+              </div>
+              <label>
+                Card text size
+                <input id="source-text-size" type="range" min="8" max="24" value="16" />
+              </label>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-head">
+              <div>
+                <h2>Caption</h2>
+                <p class="muted">Leave either block blank if you only want one line group.</p>
+              </div>
+            </div>
+            <div class="two-up">
+              <label>
+                Top text
+                <textarea id="top-text" rows="5" placeholder="Top caption"></textarea>
+              </label>
+              <label>
+                Bottom text
+                <textarea id="bottom-text" rows="5" placeholder="Bottom caption"></textarea>
+              </label>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-head">
+              <div>
+                <h2>Font</h2>
+                <p class="muted">System fonts are read from this machine at runtime.</p>
+              </div>
+              <button id="reload-fonts-button" class="button button-secondary" type="button">Reload Fonts</button>
+            </div>
+            <label>
+              Font face
+              <select id="font-select"></select>
+            </label>
+            <label>
+              Text size
+              <input id="font-size" type="range" min="6" max="18" value="11" />
+            </label>
+          </div>
+        </section>
+
+        <section class="panel preview-panel">
+          <div class="section-head">
+            <div>
+              <h2>Preview</h2>
+              <p id="status-message" class="muted">Choose an image or switch to Text card mode to begin.</p>
+            </div>
+          </div>
+          <div id="preview-surface" class="preview-surface">
+            <div class="empty-state">Preview will appear here.</div>
+          </div>
+          <div class="preview-actions">
+            <button id="preview-button" class="button button-secondary" type="button">Preview</button>
+            <button id="save-button" class="button" type="button">Save Meme</button>
+            <button id="reveal-button" class="button button-ghost" type="button">Reveal File</button>
+          </div>
+        </section>
+
+        <section class="panel controls-panel controls-panel-frame">
+          <div class="section-block">
+            <div class="section-head">
+              <div>
+                <h2>Frame</h2>
+                <p class="muted">These are the same core frame settings already proven in AuntieBee and the Omelette fork.</p>
+              </div>
+            </div>
+            <div class="control-grid">
+              <label>
+                Pattern
+                <select id="pattern-mode">
+                  <option value="polka">Polka</option>
+                  <option value="mixed">Mixed</option>
+                  <option value="splatter">Splatter</option>
+                </select>
+              </label>
+              <label>
+                Background scale
+                <input id="background-scale" type="range" min="100" max="220" value="115" />
+              </label>
+              <label>
+                Border width
+                <input id="border-width" type="range" min="1" max="40" value="10" />
+              </label>
+              <label>
+                Sigil scale
+                <input id="sigil-scale" type="range" min="10" max="100" value="50" />
+              </label>
+              <label>
+                Frame opacity
+                <input id="frame-opacity" type="range" min="0" max="100" value="100" />
+              </label>
+            </div>
+            <div class="check-grid">
+              <label class="checkbox-row">
+                <input id="include-logo-b" type="checkbox" />
+                <span>Show cracked egg logo</span>
+              </label>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

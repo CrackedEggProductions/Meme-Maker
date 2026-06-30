@@ -1,0 +1,6 @@
+node_modules/
+dist/
+
+# Local editor / OS noise
+.DS_Store
+Thumbs.db

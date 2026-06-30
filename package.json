@@ -1,0 +1,73 @@
+{
+  "name": "meme-builder",
+  "version": "0.1.3",
+  "description": "Standalone meme builder that reuses the Frame Maker runtime.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check src/app.js && node --check modules/frame-maker/frame-service.js && node --check test/frame-service.test.js",
+    "test": "node --test --experimental-test-isolation=none --test-concurrency=1",
+    "verify": "npm run check && npm test",
+    "dist": "electron-builder --win nsis"
+  },
+  "keywords": [
+    "electron",
+    "meme",
+    "frame-maker",
+    "image"
+  ],
+  "author": "Cracked Egg Productions",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^41.3.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.crackedegg.memebuilder",
+    "productName": "Meme Builder",
+    "files": [
+      "package.json",
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "modules/frame-maker/runtime",
+        "to": "frame-maker-runtime",
+        "filter": [
+          "**/*",
+          "!__pycache__",
+          "!__pycache__/**/*",
+          "!Input",
+          "!Input/**/*",
+          "!Output",
+          "!Output/**/*"
+        ]
+      },
+      {
+        "from": "modules/meme-fonts",
+        "to": "meme-fonts",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "executableName": "Meme Builder"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
