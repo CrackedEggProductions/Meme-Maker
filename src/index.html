@@ -28,23 +28,59 @@
           <div class="section-block">
             <div class="section-head">
               <div>
-                <h2>Source</h2>
-                <p class="muted">Use an uploaded image or generate a plain text card and frame that instead.</p>
+                <h2>Mode</h2>
+                <p class="muted">Switch between image memes and text-only cards.</p>
               </div>
-              <button id="choose-image-button" class="button button-secondary" type="button">Choose Image</button>
+              <button id="reload-fonts-button" class="button button-secondary" type="button">Reload Fonts</button>
             </div>
             <label>
-              Source mode
+              Text / Image
               <select id="source-mode">
                 <option value="image">Image</option>
                 <option value="text">Text card</option>
               </select>
             </label>
-            <div id="source-path" class="path-pill">No image selected</div>
-            <div id="text-source-controls" class="stack hidden">
+          </div>
+
+          <div id="image-mode-controls" class="stack">
+            <div class="section-block">
+              <div class="section-head">
+                <div>
+                  <h2>Image</h2>
+                  <p class="muted">Load an image, caption it, and keep or reset the layout as needed.</p>
+                </div>
+              </div>
+              <div class="control-actions">
+                <button id="choose-image-button" class="button button-secondary" type="button">Choose Image</button>
+                <button id="replace-image-button" class="button button-secondary" type="button">Replace Image</button>
+                <button id="new-image-button" class="button button-ghost" type="button">New Image</button>
+              </div>
+              <div id="source-path" class="path-pill">No image selected</div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <div>
+                  <h2>Caption Boxes</h2>
+                  <p class="muted">Select a box from the preview or add a new one for extra callouts.</p>
+                </div>
+                <button id="add-caption-box-button" class="button button-secondary" type="button">Add Text Box</button>
+              </div>
+              <div id="caption-box-list" class="caption-box-list"></div>
+            </div>
+          </div>
+
+          <div id="text-mode-controls" class="stack hidden">
+            <div class="section-block">
+              <div class="section-head">
+                <div>
+                  <h2>Text Card</h2>
+                  <p class="muted">Generate a text-first card without an uploaded image.</p>
+                </div>
+              </div>
               <label>
                 Card text
-                <textarea id="source-text" rows="6" placeholder="Type the words you want turned into the image"></textarea>
+                <textarea id="source-text" rows="10" placeholder="Type the words you want turned into the image"></textarea>
               </label>
               <div class="two-up">
                 <label>
@@ -56,48 +92,33 @@
                   <input id="source-canvas-height" type="number" min="400" max="2400" step="10" value="1080" />
                 </label>
               </div>
-              <label>
-                Card text size
-                <input id="source-text-size" type="range" min="8" max="24" value="16" />
-              </label>
             </div>
-          </div>
 
-          <div class="section-block">
-            <div class="section-head">
-              <div>
-                <h2>Caption</h2>
-                <p class="muted">Leave either block blank if you only want one line group.</p>
+            <div class="section-block">
+              <div class="section-head">
+                <div>
+                  <h2>Text Card Style</h2>
+                  <p class="muted">These controls apply to the text rendered into the card itself.</p>
+                </div>
+              </div>
+              <label>
+                Font face
+                <select id="source-font-select"></select>
+              </label>
+              <div class="two-up">
+                <label class="slider-label">
+                  <span class="slider-heading">
+                    <span>Font size</span>
+                    <output id="source-text-size-value" class="slider-value" for="source-text-size">16%</output>
+                  </span>
+                  <input id="source-text-size" type="range" min="2" max="30" value="16" />
+                </label>
+                <label>
+                  Font color
+                  <input id="source-text-color" type="color" value="#2d1f14" />
+                </label>
               </div>
             </div>
-            <div class="two-up">
-              <label>
-                Top text
-                <textarea id="top-text" rows="5" placeholder="Top caption"></textarea>
-              </label>
-              <label>
-                Bottom text
-                <textarea id="bottom-text" rows="5" placeholder="Bottom caption"></textarea>
-              </label>
-            </div>
-          </div>
-
-          <div class="section-block">
-            <div class="section-head">
-              <div>
-                <h2>Font</h2>
-                <p class="muted">System fonts are read from this machine at runtime.</p>
-              </div>
-              <button id="reload-fonts-button" class="button button-secondary" type="button">Reload Fonts</button>
-            </div>
-            <label>
-              Font face
-              <select id="font-select"></select>
-            </label>
-            <label>
-              Text size
-              <input id="font-size" type="range" min="6" max="18" value="11" />
-            </label>
           </div>
         </section>
 
@@ -109,7 +130,9 @@
             </div>
           </div>
           <div id="preview-surface" class="preview-surface">
-            <div class="empty-state">Preview will appear here.</div>
+            <img id="preview-image" class="hidden" alt="Preview" />
+            <div id="caption-overlay" class="caption-overlay hidden"></div>
+            <div id="preview-empty-state" class="empty-state">Preview will appear here.</div>
           </div>
           <div class="preview-actions">
             <button id="preview-button" class="button button-secondary" type="button">Preview</button>
@@ -121,42 +144,73 @@
         <section class="panel controls-panel controls-panel-frame">
           <div class="section-block">
             <div class="section-head">
-              <div>
-                <h2>Frame</h2>
-                <p class="muted">These are the same core frame settings already proven in AuntieBee and the Omelette fork.</p>
-              </div>
+              <h2>Frame</h2>
             </div>
-            <div class="control-grid">
-              <label>
-                Pattern
+            <div class="frame-controls">
+              <div class="frame-row frame-row-inline">
+                <span class="frame-row-title">Frame Pattern</span>
                 <select id="pattern-mode">
                   <option value="polka">Polka</option>
                   <option value="mixed">Mixed</option>
                   <option value="splatter">Splatter</option>
                 </select>
-              </label>
-              <label>
-                Background scale
-                <input id="background-scale" type="range" min="100" max="220" value="115" />
-              </label>
-              <label>
-                Border width
-                <input id="border-width" type="range" min="1" max="40" value="10" />
-              </label>
-              <label>
-                Sigil scale
-                <input id="sigil-scale" type="range" min="10" max="100" value="50" />
-              </label>
-              <label>
-                Frame opacity
-                <input id="frame-opacity" type="range" min="0" max="100" value="100" />
-              </label>
-            </div>
-            <div class="check-grid">
-              <label class="checkbox-row">
-                <input id="include-logo-b" type="checkbox" />
-                <span>Show cracked egg logo</span>
-              </label>
+              </div>
+              <div class="frame-row frame-slider-row">
+                <label class="slider-label">
+                  <span class="slider-heading">
+                    <span>Border Width</span>
+                    <output id="border-width-value" class="slider-value" for="border-width">10</output>
+                  </span>
+                  <input id="border-width" type="range" min="1" max="40" value="10" />
+                </label>
+                <label class="slider-label">
+                  <span class="slider-heading">
+                    <span>Background Scale</span>
+                    <output id="background-scale-value" class="slider-value" for="background-scale">115%</output>
+                  </span>
+                  <input id="background-scale" type="range" min="100" max="220" value="115" />
+                </label>
+              </div>
+              <div class="frame-row frame-row-inline">
+                <span class="frame-row-title">Icon Position</span>
+                <select id="icon-position">
+                  <option value="top-left">Top Left</option>
+                  <option value="top-right">Top Right</option>
+                  <option value="bottom-left">Bottom Left</option>
+                  <option value="bottom-right">Bottom Right</option>
+                  <option value="center">Center</option>
+                </select>
+              </div>
+              <div class="frame-row">
+                <label class="slider-label">
+                  <span class="slider-heading">
+                    <span>Icon Scale</span>
+                    <output id="icon-scale-value" class="slider-value" for="icon-scale">0%</output>
+                  </span>
+                  <input id="icon-scale" type="range" min="-25" max="25" value="0" />
+                </label>
+              </div>
+              <div class="frame-row frame-row-logo">
+                <label class="checkbox-row frame-logo-toggle">
+                  <input id="include-logo-b" type="checkbox" />
+                  <span>Show Cracked Egg Logo?</span>
+                </label>
+                <select id="logo-b-position">
+                  <option value="top-left">Top Left</option>
+                  <option value="top-right">Top Right</option>
+                  <option value="bottom-left">Bottom Left</option>
+                  <option value="bottom-right">Bottom Right</option>
+                </select>
+              </div>
+              <div class="frame-row">
+                <label class="slider-label">
+                  <span class="slider-heading">
+                    <span>Frame Opacity</span>
+                    <output id="frame-opacity-value" class="slider-value" for="frame-opacity">100%</output>
+                  </span>
+                  <input id="frame-opacity" type="range" min="0" max="100" value="100" />
+                </label>
+              </div>
             </div>
           </div>
         </section>

@@ -5,8 +5,11 @@ const os = require('node:os');
 const path = require('node:path');
 
 const {
+  cleanupTemporaryDirectory,
+  createSettingsPayloadFile,
   discoverFontsSync,
-  filterFontsForMemeBuilder
+  filterFontsForMemeBuilder,
+  isMissingExecutableError
 } = require('../modules/frame-maker/frame-service.js');
 
 test('discoverFontsSync returns only font files sorted by display name', () => {
@@ -67,4 +70,33 @@ test('filterFontsForMemeBuilder keeps curated meme fonts and user-installed font
     ]
   );
   assert.equal(filtered.some((entry) => entry.name === 'Calibri'), false);
+});
+
+test('createSettingsPayloadFile preserves long text payloads off the command line', () => {
+  const sourceText = 'Long text block '.repeat(2000);
+  const { directoryPath, settingsPath } = createSettingsPayloadFile({
+    source_mode: 'text',
+    source_text: sourceText
+  });
+
+  try {
+    assert.equal(fs.existsSync(settingsPath), true);
+    const loaded = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    assert.equal(loaded.source_mode, 'text');
+    assert.equal(loaded.source_text, sourceText);
+  } finally {
+    cleanupTemporaryDirectory(directoryPath);
+  }
+
+  assert.equal(fs.existsSync(directoryPath), false);
+});
+
+test('isMissingExecutableError treats the Windows Store python stub as missing', () => {
+  assert.equal(
+    isMissingExecutableError({
+      message: 'Command failed: python something.py',
+      stderr: 'Python was not found; run without arguments to install from the Microsoft Store.'
+    }),
+    true
+  );
 });

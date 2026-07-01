@@ -12,6 +12,9 @@ const DEFAULT_SETTINGS = Object.freeze({
   source_canvas_width: 1080,
   source_canvas_height: 1080,
   source_text_font_size_percent: 16,
+  source_text_font_path: '',
+  source_text_font_name: '',
+  source_text_color: '#2d1f14',
   pattern_mode: 'polka',
   polka_primary_weight: 0.85,
   background_scale_percent: 115,
@@ -20,6 +23,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   logo_a_corner: 'bottom-right',
   logo_b_corner: 'bottom-left',
   logo_a_scale_percent: 15,
+  logo_a_scale_adjust_percent: 0,
   logo_b_scale_percent: 15,
   include_logo_b: false,
   logos_follow_frame_opacity: true,
@@ -102,8 +106,27 @@ function copyRenderedOutput(sourcePath, destinationPath) {
   return normalizedDestination;
 }
 
+function createSettingsPayloadFile(settings) {
+  const directoryPath = fs.mkdtempSync(path.join(os.tmpdir(), 'meme-builder-settings-'));
+  const settingsPath = path.join(directoryPath, 'settings.json');
+  fs.writeFileSync(settingsPath, JSON.stringify(settings), 'utf8');
+  return { directoryPath, settingsPath };
+}
+
+function cleanupTemporaryDirectory(directoryPath) {
+  if (!directoryPath || !fs.existsSync(directoryPath)) {
+    return;
+  }
+  fs.rmSync(directoryPath, { recursive: true, force: true });
+}
+
 function isMissingExecutableError(error) {
-  return error?.code === 'ENOENT' || /not recognized/i.test(String(error?.message || ''));
+  const message = String(error?.message || '');
+  const stderr = String(error?.stderr || '');
+  const combined = `${message}\n${stderr}`;
+  return error?.code === 'ENOENT'
+    || /not recognized/i.test(combined)
+    || /python was not found/i.test(combined);
 }
 
 function buildPythonCandidates(processRef) {
@@ -358,48 +381,53 @@ function createFrameMakerService({ app, process: processRef = process }) {
       };
     }
 
-    const scriptArgs = [
-      scriptPath,
-      ...(inputPath ? ['--input', inputPath] : []),
-      '--output',
-      outputPath,
-      '--settings-json',
-      JSON.stringify(settings)
-    ];
+    const { directoryPath: settingsDirectoryPath, settingsPath } = createSettingsPayloadFile(settings);
+    try {
+      const scriptArgs = [
+        scriptPath,
+        ...(inputPath ? ['--input', inputPath] : []),
+        '--output',
+        outputPath,
+        '--settings-file',
+        settingsPath
+      ];
 
-    let lastMissingError = null;
-    for (const candidate of buildPythonCandidates(processRef)) {
-      try {
-        const { stdout, stderr } = await execFileAsync(candidate.command, [...candidate.args, ...scriptArgs], {
-          cwd: runtimeDir,
-          maxBuffer: 1024 * 1024 * 4
-        });
-        if (stderr && stderr.trim()) {
-          throw new Error(stderr.trim());
+      let lastMissingError = null;
+      for (const candidate of buildPythonCandidates(processRef)) {
+        try {
+          const { stdout, stderr } = await execFileAsync(candidate.command, [...candidate.args, ...scriptArgs], {
+            cwd: runtimeDir,
+            maxBuffer: 1024 * 1024 * 4
+          });
+          if (stderr && stderr.trim()) {
+            throw new Error(stderr.trim());
+          }
+          const parsed = JSON.parse(stdout);
+          return {
+            outputPath: parsed.outputPath || outputPath,
+            usedPattern: parsed.usedPattern || settings.pattern_mode,
+            fontName: settings.meme_font_name || ''
+          };
+        } catch (error) {
+          if (isMissingExecutableError(error)) {
+            lastMissingError = error;
+            continue;
+          }
+          if (/No module named ['"]?PIL['"]?/i.test(String(error?.stderr || error?.message || ''))) {
+            throw new Error('Frame Maker requires Pillow for the selected Python runtime.');
+          }
+          throw error;
         }
-        const parsed = JSON.parse(stdout);
-        return {
-          outputPath: parsed.outputPath || outputPath,
-          usedPattern: parsed.usedPattern || settings.pattern_mode,
-          fontName: settings.meme_font_name || ''
-        };
-      } catch (error) {
-        if (isMissingExecutableError(error)) {
-          lastMissingError = error;
-          continue;
-        }
-        if (/No module named ['"]?PIL['"]?/i.test(String(error?.stderr || error?.message || ''))) {
-          throw new Error('Frame Maker requires Pillow for the selected Python runtime.');
-        }
-        throw error;
       }
-    }
 
-    throw new Error(
-      lastMissingError
-        ? 'No usable Python runtime was found. Set MEME_BUILDER_PYTHON or install Python on PATH.'
-        : 'Frame Maker could not start a Python runtime.'
-    );
+      throw new Error(
+        lastMissingError
+          ? 'No usable Python runtime was found. Set MEME_BUILDER_PYTHON or install Python on PATH.'
+          : 'Frame Maker could not start a Python runtime.'
+      );
+    } finally {
+      cleanupTemporaryDirectory(settingsDirectoryPath);
+    }
   }
 
   return {
@@ -420,9 +448,12 @@ function createFrameMakerService({ app, process: processRef = process }) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  cleanupTemporaryDirectory,
   createFrameMakerService,
+  createSettingsPayloadFile,
   discoverAvailableFontsSync,
   discoverFontsSync,
   filterFontsForMemeBuilder,
-  getFontSearchDirectories
+  getFontSearchDirectories,
+  isMissingExecutableError
 };

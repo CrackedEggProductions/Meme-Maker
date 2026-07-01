@@ -24,20 +24,21 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Process one framed image for Meme Builder.")
     parser.add_argument("--input")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--settings-file")
     parser.add_argument("--settings-json", default="{}")
     return parser.parse_args()
 
 
-def main() -> None:
-    args = parse_args()
-    base_dir = Path(__file__).resolve().parent
-    module = load_frames_module(base_dir)
+def load_settings(args: argparse.Namespace) -> dict:
     settings = {
         "source_mode": "image",
         "source_text": "",
         "source_canvas_width": 1080,
         "source_canvas_height": 1080,
         "source_text_font_size_percent": 16,
+        "source_text_font_path": "",
+        "source_text_font_name": "",
+        "source_text_color": "#2d1f14",
         "pattern_mode": "polka",
         "polka_primary_weight": 0.85,
         "background_scale_percent": 115,
@@ -46,6 +47,7 @@ def main() -> None:
         "logo_a_corner": "bottom-right",
         "logo_b_corner": "bottom-left",
         "logo_a_scale_percent": 15,
+        "logo_a_scale_adjust_percent": 0,
         "logo_b_scale_percent": 15,
         "include_logo_b": False,
         "logos_follow_frame_opacity": True,
@@ -65,7 +67,19 @@ def main() -> None:
         "meme_stroke_color": "#000000",
         "meme_margin_percent": 5,
     }
-    settings.update(json.loads(args.settings_json))
+    if args.settings_file:
+        payload = json.loads(Path(args.settings_file).read_text(encoding="utf-8"))
+    else:
+        payload = json.loads(args.settings_json)
+    settings.update(payload)
+    return settings
+
+
+def main() -> None:
+    args = parse_args()
+    base_dir = Path(__file__).resolve().parent
+    module = load_frames_module(base_dir)
+    settings = load_settings(args)
 
     sigil_path = module.find_file_case_insensitive(base_dir, "sigil.png")
     logo_a_path = module.find_file_case_insensitive(base_dir, "logo.png")

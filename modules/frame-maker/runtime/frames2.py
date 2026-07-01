@@ -21,7 +21,7 @@ PREVIEW_MAX_SIZE = (520, 520)
 PATTERN_POLKA = "polka"
 PATTERN_SPLATTER = "splatter"
 PATTERN_MIXED = "mixed"
-CORNER_OPTIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
+CORNER_OPTIONS = ("top-left", "top-right", "bottom-left", "bottom-right", "center")
 ORIENTATION_RANDOM = "random"
 ORIENTATION_GRID = "grid"
 ORIENTATION_DIAGONAL = "diagonal"
@@ -66,7 +66,7 @@ def parse_hex_color(value: str, fallback: tuple[int, int, int]) -> tuple[int, in
 
 def normalize_caption_text(value: str) -> str:
     lines = [line.strip() for line in str(value or "").splitlines()]
-    return "\n".join(line for line in lines if line)
+    return "\n".join(lines)
 
 
 def load_caption_font(font_path: str, font_size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
@@ -124,11 +124,13 @@ def fit_caption_block(
     max_width: int,
     max_height: int,
     stroke_width: int,
+    min_size: int = 12,
 ) -> tuple[ImageFont.ImageFont | ImageFont.FreeTypeFont, str, tuple[int, int, int, int], int]:
-    size = max(12, requested_size)
-    while size >= 12:
+    minimum_size = max(6, int(min_size))
+    size = max(minimum_size, requested_size)
+    while size >= minimum_size:
         font = load_caption_font(font_path, size)
-        spacing = max(4, size // 7)
+        spacing = max(2, size // 7)
         wrapped = wrap_text_to_width(draw, text, font, max_width, stroke_width)
         bbox = draw.multiline_textbbox(
             (0, 0),
@@ -144,8 +146,8 @@ def fit_caption_block(
             return font, wrapped, bbox, spacing
         size -= 2
 
-    font = load_caption_font(font_path, 12)
-    spacing = 4
+    font = load_caption_font(font_path, minimum_size)
+    spacing = max(2, minimum_size // 7)
     wrapped = wrap_text_to_width(draw, text, font, max_width, stroke_width)
     bbox = draw.multiline_textbbox(
         (0, 0),
@@ -167,50 +169,64 @@ def apply_meme_text(
     text_color: str,
     stroke_color: str,
     margin_percent: int,
+    caption_boxes: list[dict] | None = None,
 ) -> Image.Image:
-    normalized_top = normalize_caption_text(top_text)
-    normalized_bottom = normalize_caption_text(bottom_text)
-    if not normalized_top and not normalized_bottom:
-        return base_image
-
     image = base_image.copy()
     draw = ImageDraw.Draw(image)
     width, height = image.size
-    margin = max(10, int(round(min(width, height) * max(2, margin_percent) / 100.0)))
-    max_width = max(40, width - (margin * 2))
-    zone_height = max(36, int(round(height * 0.28)))
     requested_size = max(16, int(round(height * max(4, font_size_percent) / 100.0)))
     stroke_width = max(2, int(round(requested_size * 0.085)))
     fill = parse_hex_color(text_color, (255, 255, 255))
     stroke_fill = parse_hex_color(stroke_color, (0, 0, 0))
 
-    for text, position in ((normalized_top, "top"), (normalized_bottom, "bottom")):
+    boxes = caption_boxes or [
+        {"id": "caption-top", "role": "top", "text": top_text, "x_percent": 5, "y_percent": 4, "width_percent": 90, "height_percent": 22},
+        {"id": "caption-bottom", "role": "bottom", "text": bottom_text, "x_percent": 5, "y_percent": 74, "width_percent": 90, "height_percent": 22},
+    ]
+
+    any_text = False
+    for box in boxes:
+        text = normalize_caption_text(box.get("text", ""))
         if not text:
             continue
+        any_text = True
+        box_left = max(0, min(width - 1, int(round(width * max(0.0, min(100.0, float(box.get("x_percent", 5)))) / 100.0))))
+        box_top = max(0, min(height - 1, int(round(height * max(0.0, min(100.0, float(box.get("y_percent", 4)))) / 100.0))))
+        box_width_px = max(40, int(round(width * max(1.0, min(100.0, float(box.get("width_percent", 90)))) / 100.0)))
+        box_height_px = max(36, int(round(height * max(1.0, min(100.0, float(box.get("height_percent", 22)))) / 100.0)))
+        box_width_px = min(box_width_px, width - box_left)
+        box_height_px = min(box_height_px, height - box_top)
+        local_font_path = str(box.get("font_path", "") or font_path)
+        local_font_size_percent = int(box.get("font_size_percent", font_size_percent))
+        local_requested_size = max(16, int(round(height * max(4, local_font_size_percent) / 100.0)))
+        local_text_color = parse_hex_color(str(box.get("text_color", "") or text_color), fill)
+
         font, wrapped, bbox, spacing = fit_caption_block(
             draw,
             text,
-            font_path,
-            requested_size,
-            max_width,
-            zone_height,
+            local_font_path,
+            local_requested_size,
+            box_width_px,
+            box_height_px,
             stroke_width,
         )
         box_width = bbox[2] - bbox[0]
         box_height = bbox[3] - bbox[1]
-        draw_x = ((width - box_width) // 2) - bbox[0]
-        draw_y = margin - bbox[1] if position == "top" else height - margin - box_height - bbox[1]
+        draw_x = box_left + ((box_width_px - box_width) // 2) - bbox[0]
+        draw_y = box_top + ((box_height_px - box_height) // 2) - bbox[1]
         draw.multiline_text(
             (draw_x, draw_y),
             wrapped,
             font=font,
-            fill=fill + (255,),
+            fill=local_text_color + (255,),
             align="center",
             spacing=spacing,
             stroke_width=stroke_width,
             stroke_fill=stroke_fill + (255,),
         )
 
+    if not any_text:
+        return base_image
     return image
 
 
@@ -233,10 +249,10 @@ def create_text_card(
     text_rgb = parse_hex_color(text_color, (45, 31, 20))
     image = Image.new("RGBA", (width, height), background_rgb + (255,))
     draw = ImageDraw.Draw(image)
-    margin = max(28, int(round(min(width, height) * 0.08)))
+    margin = max(24, int(round(min(width, height) * 0.06)))
     max_width = max(60, width - (margin * 2))
     max_height = max(80, height - (margin * 2))
-    requested_size = max(24, int(round(min(width, height) * max(6, font_size_percent) / 100.0)))
+    requested_size = max(12, int(round(min(width, height) * max(2, font_size_percent) / 100.0)))
     stroke_width = 0
     font, wrapped, bbox, spacing = fit_caption_block(
         draw,
@@ -246,6 +262,7 @@ def create_text_card(
         max_width,
         max_height,
         stroke_width,
+        min_size=8,
     )
     box_width = bbox[2] - bbox[0]
     box_height = bbox[3] - bbox[1]
@@ -378,6 +395,8 @@ def corner_position(canvas_wh: tuple[int, int], overlay_wh: tuple[int, int], cor
     right_x = cw - ow
     top_y = 0
     bottom_y = ch - oh
+    center_x = (cw - ow) // 2
+    center_y = (ch - oh) // 2
 
     if corner == "top-left":
         return left_x, top_y
@@ -385,14 +404,18 @@ def corner_position(canvas_wh: tuple[int, int], overlay_wh: tuple[int, int], cor
         return right_x, top_y
     if corner == "bottom-left":
         return left_x, bottom_y
+    if corner == "center":
+        return center_x, center_y
     return right_x, bottom_y
 
 
 def paste_corner_logo(base: Image.Image, logo: Image.Image, corner: str, icon_scale_percent: int) -> None:
     cw, ch = base.size
-    icon_scale = max(1, min(20, icon_scale_percent)) / 100.0
+    max_scale_percent = 100 if corner == "center" else 30
+    icon_scale = max(1, min(max_scale_percent, icon_scale_percent)) / 100.0
     logo_target_w = max(1, int(round(cw * icon_scale)))
-    scaled = scale_to_fit(logo, logo_target_w, max(1, int(round(ch * 0.35))))
+    max_height_ratio = 0.7 if corner == "center" else 0.35
+    scaled = scale_to_fit(logo, logo_target_w, max(1, int(round(ch * max_height_ratio))))
     base.alpha_composite(scaled, corner_position(base.size, scaled.size, corner))
 
 
@@ -573,8 +596,12 @@ def render_frame(
     source_canvas_width: int = 1080,
     source_canvas_height: int = 1080,
     source_text_font_size_percent: int = 16,
+    source_text_font_path: str = "",
+    source_text_font_name: str = "",
+    source_text_color: str = "#2d1f14",
     include_logo_b: bool = False,
     logos_follow_frame_opacity: bool = True,
+    logo_a_scale_adjust_percent: int = 0,
     meme_top_text: str = "",
     meme_bottom_text: str = "",
     meme_font_path: str = "",
@@ -583,14 +610,16 @@ def render_frame(
     meme_text_color: str = "#ffffff",
     meme_stroke_color: str = "#000000",
     meme_margin_percent: int = 5,
+    caption_boxes: list[dict] | None = None,
 ) -> tuple[Image.Image, str]:
     if str(source_mode or "image").strip().lower() == "text":
         src = create_text_card(
             source_text=source_text,
-            font_path=meme_font_path,
+            font_path=source_text_font_path,
             font_size_percent=source_text_font_size_percent,
             canvas_width=source_canvas_width,
             canvas_height=source_canvas_height,
+            text_color=source_text_color,
         )
     else:
         if img_path is None:
@@ -607,6 +636,7 @@ def render_frame(
         meme_text_color,
         meme_stroke_color,
         meme_margin_percent,
+        caption_boxes,
     )
 
     sw, sh = src.size
@@ -654,9 +684,15 @@ def render_frame(
     canvas.alpha_composite(src, (px, py))
 
     # Icons are always top-most.
-    logo_a_to_paste = apply_opacity(logo_a, frame_opacity_percent) if logos_follow_frame_opacity else logo_a
-    logo_b_to_paste = apply_opacity(logo_b, frame_opacity_percent) if logos_follow_frame_opacity else logo_b
-    paste_corner_logo(canvas, logo_a_to_paste, logo_a_corner, logo_a_scale_percent)
+    normalized_logo_a_corner = str(logo_a_corner or "").strip().lower()
+    icon_opacity_percent = 7 if normalized_logo_a_corner == "center" else frame_opacity_percent
+    corner_base_scale_percent = max(1.0, float(logo_a_scale_percent))
+    icon_base_scale_percent = corner_base_scale_percent * 4.0 if normalized_logo_a_corner == "center" else corner_base_scale_percent
+    icon_scale_multiplier = 1.0 + (max(-25, min(25, int(logo_a_scale_adjust_percent))) / 100.0)
+    icon_scale_percent = max(1, int(round(icon_base_scale_percent * icon_scale_multiplier)))
+    logo_a_to_paste = apply_opacity(logo_a, icon_opacity_percent)
+    logo_b_to_paste = apply_opacity(logo_b, frame_opacity_percent)
+    paste_corner_logo(canvas, logo_a_to_paste, logo_a_corner, icon_scale_percent)
     if include_logo_b:
         paste_corner_logo(canvas, logo_b_to_paste, logo_b_corner, logo_b_scale_percent)
     return canvas, used_pattern
