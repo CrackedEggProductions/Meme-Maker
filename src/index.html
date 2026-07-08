@@ -62,7 +62,7 @@
               <div class="section-head">
                 <div>
                   <h2>Caption Boxes</h2>
-                  <p class="muted">Select a box from the preview or add a new one for extra callouts.</p>
+                  <p class="muted">Select a box from the canvas or add a new one for extra callouts.</p>
                 </div>
                 <button id="add-caption-box-button" class="button button-secondary" type="button">Add Text Box</button>
               </div>
@@ -122,24 +122,39 @@
           </div>
         </section>
 
-        <section class="panel preview-panel">
-          <div class="section-head">
-            <div>
-              <h2>Preview</h2>
-              <p id="status-message" class="muted">Choose an image or switch to Text card mode to begin.</p>
+        <div class="stage-column">
+          <section id="canvas-panel" class="panel canvas-panel">
+            <div class="section-head">
+              <div>
+                <h2>Canvas</h2>
+                <p class="muted">Position caption boxes on the source image here.</p>
+              </div>
             </div>
-          </div>
-          <div id="preview-surface" class="preview-surface">
-            <img id="preview-image" class="hidden" alt="Preview" />
-            <div id="caption-overlay" class="caption-overlay hidden"></div>
-            <div id="preview-empty-state" class="empty-state">Preview will appear here.</div>
-          </div>
-          <div class="preview-actions">
-            <button id="preview-button" class="button button-secondary" type="button">Preview</button>
-            <button id="save-button" class="button" type="button">Save Meme</button>
-            <button id="reveal-button" class="button button-ghost" type="button">Reveal File</button>
-          </div>
-        </section>
+            <div id="canvas-surface" class="preview-surface">
+              <img id="canvas-image" class="hidden" alt="Canvas" />
+              <div id="caption-overlay" class="caption-overlay hidden"></div>
+              <div id="canvas-empty-state" class="empty-state">Choose an image to start laying out captions.</div>
+            </div>
+          </section>
+
+          <section class="panel preview-panel">
+            <div class="section-head">
+              <div>
+                <h2>Preview</h2>
+                <p id="status-message" class="muted">Choose an image or switch to Text card mode to begin.</p>
+              </div>
+            </div>
+            <div id="preview-surface" class="preview-surface">
+              <img id="preview-image" class="hidden" alt="Preview" />
+              <div id="preview-empty-state" class="empty-state">Rendered preview will appear here after you click Preview.</div>
+            </div>
+            <div class="preview-actions">
+              <button id="preview-button" class="button button-secondary" type="button">Preview</button>
+              <button id="save-button" class="button" type="button">Save Meme</button>
+              <button id="reveal-button" class="button button-ghost" type="button">Reveal File</button>
+            </div>
+          </section>
+        </div>
 
         <section class="panel controls-panel controls-panel-frame">
           <div class="section-block">

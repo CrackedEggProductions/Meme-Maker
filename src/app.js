@@ -47,6 +47,9 @@ const elements = {
   saveButton: document.querySelector('#save-button'),
   revealButton: document.querySelector('#reveal-button'),
   statusMessage: document.querySelector('#status-message'),
+  canvasSurface: document.querySelector('#canvas-surface'),
+  canvasImage: document.querySelector('#canvas-image'),
+  canvasEmptyState: document.querySelector('#canvas-empty-state'),
   previewSurface: document.querySelector('#preview-surface'),
   previewImage: document.querySelector('#preview-image'),
   previewEmptyState: document.querySelector('#preview-empty-state'),
@@ -329,6 +332,9 @@ function syncModeUi() {
   const isTextMode = (elements.sourceMode.value || 'image') === 'text';
   elements.imageModeControls.classList.toggle('hidden', isTextMode);
   elements.textModeControls.classList.toggle('hidden', !isTextMode);
+  elements.canvasEmptyState.textContent = isTextMode
+    ? 'Canvas is used for image memes. Switch back to Image mode to position caption boxes.'
+    : 'Choose an image to start laying out captions.';
   elements.sourcePath.textContent = state.inputPath || 'No image selected';
 }
 
@@ -426,21 +432,37 @@ function escapeHtml(value) {
 }
 
 function renderPreview(imagePath, altText = 'Preview') {
+  updateSurfaceImage({
+    imageElement: elements.previewImage,
+    emptyStateElement: elements.previewEmptyState,
+    imagePath,
+    altText
+  });
+}
+
+function renderCanvas(imagePath, altText = 'Canvas') {
+  updateSurfaceImage({
+    imageElement: elements.canvasImage,
+    emptyStateElement: elements.canvasEmptyState,
+    imagePath,
+    altText
+  });
+  renderCaptionOverlay();
+}
+
+function updateSurfaceImage({ imageElement, emptyStateElement, imagePath, altText }) {
   if (!imagePath) {
-    elements.previewImage.classList.add('hidden');
-    elements.previewImage.removeAttribute('src');
-    elements.previewImage.alt = altText;
-    elements.previewEmptyState.classList.remove('hidden');
-    elements.captionOverlay.classList.add('hidden');
-    elements.captionOverlay.innerHTML = '';
+    imageElement.classList.add('hidden');
+    imageElement.removeAttribute('src');
+    imageElement.alt = altText;
+    emptyStateElement.classList.remove('hidden');
     return;
   }
   const cacheBust = `${imagePath.replace(/\\/g, '/')}${imagePath.includes('?') ? '&' : '?'}ts=${Date.now()}`;
-  elements.previewImage.src = `file:///${encodeURI(cacheBust)}`;
-  elements.previewImage.alt = altText;
-  elements.previewImage.classList.remove('hidden');
-  elements.previewEmptyState.classList.add('hidden');
-  renderCaptionOverlay();
+  imageElement.src = `file:///${encodeURI(cacheBust)}`;
+  imageElement.alt = altText;
+  imageElement.classList.remove('hidden');
+  emptyStateElement.classList.add('hidden');
 }
 
 function ensureSelectedCaptionBox() {
@@ -539,12 +561,12 @@ function isImageMode() {
 function shouldShowCaptionOverlay() {
   return isImageMode()
     && Boolean(state.settings.caption_boxes?.length)
-    && !elements.previewImage.classList.contains('hidden');
+    && !elements.canvasImage.classList.contains('hidden');
 }
 
-function getPreviewImageBounds() {
-  const imageRect = elements.previewImage.getBoundingClientRect();
-  const surfaceRect = elements.previewSurface.getBoundingClientRect();
+function getCanvasImageBounds() {
+  const imageRect = elements.canvasImage.getBoundingClientRect();
+  const surfaceRect = elements.canvasSurface.getBoundingClientRect();
   return {
     left: imageRect.left - surfaceRect.left,
     top: imageRect.top - surfaceRect.top,
@@ -561,7 +583,7 @@ function renderCaptionOverlay() {
     return;
   }
 
-  const bounds = getPreviewImageBounds();
+  const bounds = getCanvasImageBounds();
   if (!bounds.width || !bounds.height) {
     elements.captionOverlay.classList.add('hidden');
     elements.captionOverlay.innerHTML = '';
@@ -761,11 +783,11 @@ function buildRenderSignature({ inputPath = '', settings = {} } = {}) {
 function invalidatePreview(message = 'Settings changed. Preview again to see the updated render.') {
   state.previewPath = '';
   state.previewSignature = '';
-  if (state.settings.source_mode === 'image') {
-    renderPreview(state.inputPath || '', state.inputPath ? 'Selected image' : '');
-  } else {
-    renderPreview('', '');
-  }
+  renderPreview('', 'Preview');
+  renderCanvas(
+    state.settings.source_mode === 'image' ? state.inputPath || '' : '',
+    state.inputPath ? 'Selected image' : 'Canvas'
+  );
   setStatus(message);
 }
 
@@ -863,7 +885,8 @@ async function chooseImage({ statusMessage = 'Source image loaded. Adjust the ca
     state.previewSignature = '';
     state.lastOutputPath = '';
     syncControlsFromState();
-    renderPreview(state.inputPath, 'Selected image');
+    renderCanvas(state.inputPath, 'Selected image');
+    renderPreview('', 'Preview');
     setStatus(statusMessage);
     return true;
   } catch (error) {
@@ -884,7 +907,8 @@ async function startNewImage() {
   state.lastOutputPath = '';
   persistSettings();
   syncControlsFromState();
-  renderPreview('', '');
+  renderCanvas('', 'Canvas');
+  renderPreview('', 'Preview');
   setStatus('Starting a fresh meme. Choose a new image.');
   await chooseImage({ statusMessage: 'New image loaded. Layout reset to defaults.' });
 }
@@ -976,7 +1000,7 @@ function bindEvents() {
     elements.themeToggleButton.addEventListener('click', onToggleTheme);
   }
 
-  elements.previewImage.addEventListener('load', renderCaptionOverlay);
+  elements.canvasImage.addEventListener('load', renderCaptionOverlay);
   window.addEventListener('resize', renderCaptionOverlay);
 
   elements.chooseImageButton.addEventListener('click', () => chooseImage());
@@ -993,11 +1017,14 @@ function bindEvents() {
       state.previewPath = '';
       state.previewSignature = '';
       state.lastOutputPath = '';
-      renderPreview('', '');
+      renderCanvas('', 'Canvas');
+      renderPreview('', 'Preview');
       setStatus('Text card mode ready. Enter the card text, then preview.');
     } else {
+      state.previewPath = '';
       state.previewSignature = '';
-      renderPreview(state.inputPath || '', state.inputPath ? 'Selected image' : '');
+      renderCanvas(state.inputPath || '', state.inputPath ? 'Selected image' : 'Canvas');
+      renderPreview('', 'Preview');
       setStatus(state.inputPath ? 'Image mode ready.' : 'Choose an image to begin.');
     }
     syncControlsFromState();
@@ -1102,7 +1129,8 @@ function bindEvents() {
 function init() {
   applyTheme(readStoredTheme() || 'light');
   syncControlsFromState();
-  renderPreview('', '');
+  renderCanvas('', 'Canvas');
+  renderPreview('', 'Preview');
   bindEvents();
   loadFonts();
 }

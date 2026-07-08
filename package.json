@@ -1,6 +1,6 @@
 {
   "name": "meme-builder",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Standalone meme builder that reuses the Frame Maker runtime.",
   "main": "main.js",
   "scripts": {
