@@ -3,6 +3,8 @@ const os = require('os');
 const path = require('path');
 const { execFile, execFileSync } = require('child_process');
 const { promisify } = require('util');
+const { randomUUID } = require('node:crypto');
+const { createTemporaryAssets } = require('./temporary-assets');
 
 const execFileAsync = promisify(execFile);
 
@@ -16,6 +18,9 @@ const DEFAULT_SETTINGS = Object.freeze({
   source_text_font_name: '',
   source_text_color: '#2d1f14',
   pattern_mode: 'polka',
+  frame_background_color: 'auto',
+  frame_pattern_color: 'auto',
+  frame_border_color: 'auto',
   polka_primary_weight: 0.85,
   background_scale_percent: 115,
   border_width: 10,
@@ -46,6 +51,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 
 const PREVIEW_DIR_NAME = 'previews';
 const OUTPUT_DIR_NAME = 'exports';
+const PREPARED_SOURCE_DIR_NAME = 'prepared-sources';
 const RUNTIME_DIR_SEGMENTS = ['modules', 'frame-maker', 'runtime'];
 const PACKAGED_RUNTIME_DIR_NAME = 'frame-maker-runtime';
 const BUNDLED_FONT_DIR_SEGMENTS = ['modules', 'meme-fonts'];
@@ -106,6 +112,29 @@ function copyRenderedOutput(sourcePath, destinationPath) {
   return normalizedDestination;
 }
 
+function normalizePreparedSourceStem(stem, fallback = 'prepared-source') {
+  const normalized = String(stem || '')
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return normalized || fallback;
+}
+
+function coercePreparedSourceBytesToBuffer(bytes) {
+  if (bytes instanceof ArrayBuffer) {
+    return Buffer.from(new Uint8Array(bytes));
+  }
+  if (ArrayBuffer.isView(bytes)) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  if (Array.isArray(bytes)) {
+    return Buffer.from(bytes);
+  }
+  return Buffer.alloc(0);
+}
+
 function createSettingsPayloadFile(settings) {
   const directoryPath = fs.mkdtempSync(path.join(os.tmpdir(), 'meme-builder-settings-'));
   const settingsPath = path.join(directoryPath, 'settings.json');
@@ -135,6 +164,9 @@ function buildPythonCandidates(processRef) {
   if (envPython) {
     candidates.push({ command: envPython, args: [] });
   }
+  if (processRef.platform !== 'win32') {
+    candidates.push({ command: 'python3', args: [] });
+  }
   candidates.push({ command: 'python', args: [] });
   if (processRef.platform === 'win32') {
     candidates.push({ command: 'py', args: ['-3'] });
@@ -157,8 +189,15 @@ function getFontSearchDirectories(processRef = process) {
   } else {
     directories.add('/usr/share/fonts');
     directories.add('/usr/local/share/fonts');
-    directories.add(path.join(os.homedir(), '.fonts'));
-    directories.add(path.join(os.homedir(), '.local', 'share', 'fonts'));
+    const homeDir = processRef.env.HOME || os.homedir();
+    const dataHome = processRef.env.XDG_DATA_HOME;
+    directories.add(path.posix.join(homeDir, '.fonts'));
+    directories.add(path.posix.join(dataHome && path.posix.isAbsolute(dataHome) ? dataHome : path.posix.join(homeDir, '.local', 'share'), 'fonts'));
+    for (const dataDir of (processRef.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')) {
+      if (path.posix.isAbsolute(dataDir)) {
+        directories.add(path.posix.join(dataDir, 'fonts'));
+      }
+    }
   }
   return [...directories];
 }
@@ -168,7 +207,8 @@ function prettifyFontName(fileName) {
 }
 
 function normalizePathForComparison(targetPath, processRef = process) {
-  const resolved = path.resolve(String(targetPath || '').trim());
+  const pathImpl = processRef.platform === 'win32' ? path.win32 : path.posix;
+  const resolved = pathImpl.resolve(String(targetPath || '').trim());
   return processRef.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
@@ -178,18 +218,39 @@ function isSameOrChildPath(targetPath, rootPath, processRef = process) {
   }
   const normalizedTarget = normalizePathForComparison(targetPath, processRef);
   const normalizedRoot = normalizePathForComparison(rootPath, processRef);
-  return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(`${normalizedRoot}${path.sep}`);
+  const separator = processRef.platform === 'win32' ? path.win32.sep : path.posix.sep;
+  return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(`${normalizedRoot}${separator}`);
 }
 
 function discoverFontsSync(directories = getFontSearchDirectories(process), processRef = process) {
   const seenPaths = new Set();
+  const seenDirectories = new Set();
   const fonts = [];
 
-  for (const directory of directories) {
+  const pendingDirectories = [...directories];
+  for (const directory of pendingDirectories) {
     if (!directory || !fs.existsSync(directory)) {
       continue;
     }
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const directoryKey = normalizePathForComparison(directory, processRef);
+    if (seenDirectories.has(directoryKey)) {
+      continue;
+    }
+    seenDirectories.add(directoryKey);
+    let entries;
+    try {
+      entries = fs.readdirSync(directory, { withFileTypes: true });
+    } catch (error) {
+      if (['EACCES', 'EPERM', 'ENOENT'].includes(error.code)) {
+        continue;
+      }
+      throw error;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        pendingDirectories.push(path.join(directory, entry.name));
+        continue;
+      }
       if (!entry.isFile()) {
         continue;
       }
@@ -250,7 +311,7 @@ function queryWindowsUserFontsSync(processRef = process) {
   }
 }
 
-function mergeFontLists(...fontGroups) {
+function mergeFontLists(processRef, ...fontGroups) {
   const merged = [];
   const seenPaths = new Set();
 
@@ -259,7 +320,7 @@ function mergeFontLists(...fontGroups) {
       if (!font?.path) {
         continue;
       }
-      const normalizedPath = normalizePathForComparison(font.path);
+      const normalizedPath = normalizePathForComparison(font.path, processRef);
       if (seenPaths.has(normalizedPath)) {
         continue;
       }
@@ -275,12 +336,19 @@ function mergeFontLists(...fontGroups) {
 }
 
 function isUserInstalledFont(font, processRef = process) {
+  if (processRef.platform !== 'win32') {
+    const homeDir = processRef.env.HOME || os.homedir();
+    const dataHome = processRef.env.XDG_DATA_HOME;
+    return isSameOrChildPath(font.path, homeDir, processRef)
+      || (processRef.platform === 'linux' && dataHome && path.posix.isAbsolute(dataHome)
+        && isSameOrChildPath(font.path, path.posix.join(dataHome, 'fonts'), processRef));
+  }
   const userLocalFontsDir = processRef.env.LOCALAPPDATA
-    ? path.join(processRef.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'Fonts')
+    ? path.win32.join(processRef.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'Fonts')
     : '';
   const userProfileDir = processRef.env.USERPROFILE || os.homedir();
   const windowsFontsDir = processRef.env.WINDIR
-    ? path.join(processRef.env.WINDIR, 'Fonts')
+    ? path.win32.join(processRef.env.WINDIR, 'Fonts')
     : 'C:\\Windows\\Fonts';
 
   if (userLocalFontsDir && isSameOrChildPath(font.path, userLocalFontsDir, processRef)) {
@@ -311,17 +379,19 @@ function filterFontsForMemeBuilder(fonts = [], processRef = process) {
     .filter((font) => isUserInstalledFont(font, processRef))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
-  return mergeFontLists(curatedFonts, userFonts);
+  return mergeFontLists(processRef, curatedFonts, userFonts);
 }
 
 function discoverAvailableFontsSync(processRef = process) {
   const directoryFonts = discoverFontsSync(getFontSearchDirectories(processRef), processRef);
   const userRegistryFonts = queryWindowsUserFontsSync(processRef);
-  return mergeFontLists(directoryFonts, userRegistryFonts);
+  return mergeFontLists(processRef, directoryFonts, userRegistryFonts);
 }
 
 function createFrameMakerService({ app, process: processRef = process }) {
   let fontCache = null;
+  const temporaryAssets = createTemporaryAssets(app.getPath('userData'));
+  temporaryAssets.sweep();
 
   function getRuntimeDir() {
     const baseDir = app.isPackaged ? processRef.resourcesPath : app.getAppPath();
@@ -341,6 +411,10 @@ function createFrameMakerService({ app, process: processRef = process }) {
     return ensureDirSync(path.join(app.getPath('userData'), isPreview ? PREVIEW_DIR_NAME : OUTPUT_DIR_NAME));
   }
 
+  function getPreparedSourceDir() {
+    return ensureDirSync(path.join(app.getPath('userData'), PREPARED_SOURCE_DIR_NAME));
+  }
+
   function resolveScriptPath() {
     const runtimeDir = getRuntimeDir();
     const scriptPath = path.join(runtimeDir, 'frame_cli.py');
@@ -357,7 +431,7 @@ function createFrameMakerService({ app, process: processRef = process }) {
     };
     const sourceMode = String(settings.source_mode || 'image').trim().toLowerCase();
     const inputPath = sourceMode === 'text' ? '' : normalizeImagePath(payload?.inputPath);
-    if (sourceMode !== 'text' && !fs.existsSync(inputPath)) {
+    if (sourceMode !== 'text' && !payload?.sourceRenderedPath && !fs.existsSync(inputPath)) {
       throw new Error(`Source image not found: ${inputPath}`);
     }
     if (sourceMode === 'text' && !String(settings.source_text || '').trim()) {
@@ -369,7 +443,7 @@ function createFrameMakerService({ app, process: processRef = process }) {
     const outputStem = buildOutputStem({ inputPath, settings });
     const outputPath = payload?.outputPath
       ? normalizeOutputPath(payload.outputPath)
-      : path.join(outputDir, `${outputStem}-${Date.now()}${isPreview ? '-preview' : '-final'}.png`);
+      : path.join(outputDir, `${outputStem}-${randomUUID()}${isPreview ? '-preview' : '-final'}.png`);
     ensureDirSync(path.dirname(outputPath));
 
     if (!isPreview && payload?.sourceRenderedPath) {
@@ -382,6 +456,8 @@ function createFrameMakerService({ app, process: processRef = process }) {
     }
 
     const { directoryPath: settingsDirectoryPath, settingsPath } = createSettingsPayloadFile(settings);
+    temporaryAssets.pin(inputPath);
+    let completed = false;
     try {
       const scriptArgs = [
         scriptPath,
@@ -397,12 +473,15 @@ function createFrameMakerService({ app, process: processRef = process }) {
         try {
           const { stdout, stderr } = await execFileAsync(candidate.command, [...candidate.args, ...scriptArgs], {
             cwd: runtimeDir,
+            env: { ...processRef.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
             maxBuffer: 1024 * 1024 * 4
           });
           if (stderr && stderr.trim()) {
             throw new Error(stderr.trim());
           }
           const parsed = JSON.parse(stdout);
+          if (isPreview) temporaryAssets.register(outputPath, 'preview');
+          completed = true;
           return {
             outputPath: parsed.outputPath || outputPath,
             usedPattern: parsed.usedPattern || settings.pattern_mode,
@@ -414,7 +493,9 @@ function createFrameMakerService({ app, process: processRef = process }) {
             continue;
           }
           if (/No module named ['"]?PIL['"]?/i.test(String(error?.stderr || error?.message || ''))) {
-            throw new Error('Frame Maker requires Pillow for the selected Python runtime.');
+            throw new Error(processRef.platform === 'linux'
+              ? 'Frame Maker requires Pillow for the selected Python runtime. On Ubuntu, install python3-pil; if MEME_BUILDER_PYTHON is set, that interpreter must also have Pillow.'
+              : 'Frame Maker requires Pillow for the selected Python runtime.');
           }
           throw error;
         }
@@ -427,13 +508,17 @@ function createFrameMakerService({ app, process: processRef = process }) {
       );
     } finally {
       cleanupTemporaryDirectory(settingsDirectoryPath);
+      if (!completed && isPreview && fs.existsSync(outputPath)) temporaryAssets.register(outputPath, 'failed', { retain: false });
+      temporaryAssets.unpin(inputPath);
     }
   }
 
   return {
-    listFonts() {
+    listFonts({ refresh = false } = {}) {
+      if (refresh) fontCache = null;
       if (!fontCache) {
         const availableFonts = mergeFontLists(
+          processRef,
           discoverFontsSync([getBundledFontDir()], processRef),
           discoverAvailableFontsSync(processRef)
         );
@@ -441,6 +526,18 @@ function createFrameMakerService({ app, process: processRef = process }) {
       }
       return fontCache;
     },
+    writePreparedSource(payload = {}) {
+      const buffer = coercePreparedSourceBytesToBuffer(payload?.bytes);
+      if (!buffer.length) {
+        throw new Error('Prepared source image data is empty.');
+      }
+      const stem = normalizePreparedSourceStem(payload?.stem, 'prepared-source');
+      const outputPath = path.join(getPreparedSourceDir(), `${stem}-${randomUUID()}.png`);
+      fs.writeFileSync(outputPath, buffer);
+      temporaryAssets.register(outputPath, 'prepared');
+      return { path: outputPath };
+    },
+    dispose: () => temporaryAssets.dispose(),
     previewMeme: (payload) => runFrameProcess(payload, { isPreview: true }),
     renderMeme: (payload) => runFrameProcess(payload, { isPreview: false })
   };
@@ -448,12 +545,15 @@ function createFrameMakerService({ app, process: processRef = process }) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  buildPythonCandidates,
   cleanupTemporaryDirectory,
   createFrameMakerService,
+  coercePreparedSourceBytesToBuffer,
   createSettingsPayloadFile,
   discoverAvailableFontsSync,
   discoverFontsSync,
   filterFontsForMemeBuilder,
   getFontSearchDirectories,
-  isMissingExecutableError
+  isMissingExecutableError,
+  normalizePreparedSourceStem
 };

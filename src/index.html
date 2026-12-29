@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob:; font-src 'self' file:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Meme Builder</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -9,16 +10,11 @@
   <body>
     <div class="app-shell">
       <header class="hero">
-        <div class="hero-copy-wrap">
-          <p class="eyebrow">Standalone Tool</p>
-          <h1>Meme Builder</h1>
-          <p class="hero-copy">Build captioned memes with the Frame Maker runtime, without threading it through Omelette.</p>
-        </div>
+        <h1><img src="../build/icon.png" alt="" width="36" height="36" /> Meme Builder</h1>
         <div class="hero-tools">
-          <div class="hero-note">
-            <strong>Flow</strong>
-            <span>Choose one image or generate a text card, tune the frame, preview the result, then save the PNG.</span>
-          </div>
+          <button id="reveal-button" class="button button-ghost" type="button" title="Show the last saved PNG in its folder">Reveal File</button>
+          <button id="preview-button" class="button button-secondary" type="button">Preview</button>
+          <button id="save-button" class="button" type="button">Save Meme</button>
           <button id="theme-toggle-button" class="button button-secondary theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">&#9790;</button>
         </div>
       </header>
@@ -27,45 +23,31 @@
         <section class="panel controls-panel controls-panel-primary">
           <div class="section-block">
             <div class="section-head">
-              <div>
-                <h2>Mode</h2>
-                <p class="muted">Switch between image memes and text-only cards.</p>
-              </div>
+              <h2><label for="source-mode">Source</label></h2>
               <button id="reload-fonts-button" class="button button-secondary" type="button">Reload Fonts</button>
             </div>
-            <label>
-              Text / Image
-              <select id="source-mode">
-                <option value="image">Image</option>
-                <option value="text">Text card</option>
-              </select>
-            </label>
+            <select id="source-mode">
+              <option value="image">Image</option>
+              <option value="text">Text card</option>
+            </select>
           </div>
 
           <div id="image-mode-controls" class="stack">
             <div class="section-block">
-              <div class="section-head">
-                <div>
-                  <h2>Image</h2>
-                  <p class="muted">Load an image, caption it, and keep or reset the layout as needed.</p>
-                </div>
-              </div>
               <div class="control-actions">
                 <button id="choose-image-button" class="button button-secondary" type="button">Choose Image</button>
-                <button id="replace-image-button" class="button button-secondary" type="button">Replace Image</button>
-                <button id="new-image-button" class="button button-ghost" type="button">New Image</button>
+                <button id="replace-image-button" title="Keep your captions and frame settings" class="button button-secondary" type="button">Replace Image</button>
+                <button id="new-image-button" title="Choose an image and reset the layout and frame settings" class="button button-ghost" type="button">New Image</button>
               </div>
               <div id="source-path" class="path-pill">No image selected</div>
             </div>
 
             <div class="section-block">
               <div class="section-head">
-                <div>
-                  <h2>Caption Boxes</h2>
-                  <p class="muted">Select a box from the canvas or add a new one for extra callouts.</p>
-                </div>
+                <h2>Captions</h2>
                 <button id="add-caption-box-button" class="button button-secondary" type="button">Add Text Box</button>
               </div>
+              <p class="muted">Drag boxes on the canvas. Resize from the bottom right.</p>
               <div id="caption-box-list" class="caption-box-list"></div>
             </div>
           </div>
@@ -122,13 +104,11 @@
           </div>
         </section>
 
-        <div class="stage-column">
+        <div class="stage-column" data-view="split">
           <section id="canvas-panel" class="panel canvas-panel">
             <div class="section-head">
-              <div>
-                <h2>Canvas</h2>
-                <p class="muted">Position caption boxes on the source image here.</p>
-              </div>
+              <h2>Canvas</h2>
+              <button type="button" class="view-toggle" data-panel="canvas" aria-label="Expand canvas">Expand</button>
             </div>
             <div id="canvas-surface" class="preview-surface">
               <img id="canvas-image" class="hidden" alt="Canvas" />
@@ -139,21 +119,15 @@
 
           <section class="panel preview-panel">
             <div class="section-head">
-              <div>
-                <h2>Preview</h2>
-                <p id="status-message" class="muted">Choose an image or switch to Text card mode to begin.</p>
-              </div>
+              <h2>Preview</h2>
+              <button type="button" class="view-toggle" data-panel="preview" aria-label="Expand preview">Expand</button>
             </div>
             <div id="preview-surface" class="preview-surface">
               <img id="preview-image" class="hidden" alt="Preview" />
-              <div id="preview-empty-state" class="empty-state">Rendered preview will appear here after you click Preview.</div>
-            </div>
-            <div class="preview-actions">
-              <button id="preview-button" class="button button-secondary" type="button">Preview</button>
-              <button id="save-button" class="button" type="button">Save Meme</button>
-              <button id="reveal-button" class="button button-ghost" type="button">Reveal File</button>
+              <div id="preview-empty-state" class="empty-state">Click Preview to see the finished frame.</div>
             </div>
           </section>
+          <p id="status-message" role="status" class="muted">Choose an image or switch to Text Card to begin.</p>
         </div>
 
         <section class="panel controls-panel controls-panel-frame">
@@ -163,12 +137,20 @@
             </div>
             <div class="frame-controls">
               <div class="frame-row frame-row-inline">
-                <span class="frame-row-title">Frame Pattern</span>
+                <label for="pattern-mode">Pattern</label>
                 <select id="pattern-mode">
                   <option value="polka">Polka</option>
                   <option value="mixed">Mixed</option>
                   <option value="splatter">Splatter</option>
                 </select>
+              </div>
+              <div class="frame-colors">
+                <div class="section-head">
+                  <h3>Frame Colors</h3>
+                  <button id="auto-colors" type="button" class="view-toggle">All Auto</button>
+                </div>
+                <div id="color-choices"></div>
+                <p class="muted" id="color-hint" aria-live="polite"></p>
               </div>
               <div class="frame-row frame-slider-row">
                 <label class="slider-label">
@@ -186,8 +168,18 @@
                   <input id="background-scale" type="range" min="100" max="220" value="115" />
                 </label>
               </div>
+              <div class="frame-row">
+                <label class="slider-label">
+                  <span class="slider-heading">
+                    <span>Frame Opacity</span>
+                    <output id="frame-opacity-value" class="slider-value" for="frame-opacity">100%</output>
+                  </span>
+                  <input id="frame-opacity" type="range" min="0" max="100" value="100" />
+                </label>
+              </div>
+              <h2 class="icon-heading">Icons</h2>
               <div class="frame-row frame-row-inline">
-                <span class="frame-row-title">Icon Position</span>
+                <label for="icon-position">Icon Position</label>
                 <select id="icon-position">
                   <option value="top-left">Top Left</option>
                   <option value="top-right">Top Right</option>
@@ -208,23 +200,14 @@
               <div class="frame-row frame-row-logo">
                 <label class="checkbox-row frame-logo-toggle">
                   <input id="include-logo-b" type="checkbox" />
-                  <span>Show Cracked Egg Logo?</span>
+                  <span>Cracked Egg Logo</span>
                 </label>
-                <select id="logo-b-position">
+                <select id="logo-b-position" aria-label="Cracked Egg logo position">
                   <option value="top-left">Top Left</option>
                   <option value="top-right">Top Right</option>
                   <option value="bottom-left">Bottom Left</option>
                   <option value="bottom-right">Bottom Right</option>
                 </select>
-              </div>
-              <div class="frame-row">
-                <label class="slider-label">
-                  <span class="slider-heading">
-                    <span>Frame Opacity</span>
-                    <output id="frame-opacity-value" class="slider-value" for="frame-opacity">100%</output>
-                  </span>
-                  <input id="frame-opacity" type="range" min="0" max="100" value="100" />
-                </label>
               </div>
             </div>
           </div>

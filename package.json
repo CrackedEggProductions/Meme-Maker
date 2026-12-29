@@ -1,14 +1,20 @@
 {
   "name": "meme-builder",
-  "version": "0.1.13",
+  "version": "0.1.19",
   "description": "Standalone meme builder that reuses the Frame Maker runtime.",
   "main": "main.js",
+  "desktopName": "meme-builder.desktop",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check preload.js && node --check src/app.js && node --check modules/frame-maker/frame-service.js && node --check test/frame-service.test.js",
+    "build:icons": "python scripts/generate-icons.py",
+    "check": "node --check main.js && node --check preload.js && node --check src/app.js && node --check modules/frame-maker/frame-service.js && node --check test/frame-service.test.js && node --check modules/ipc-policy.js && node --check modules/frame-maker/temporary-assets.js && node --check scripts/verify-python.js && node --check scripts/verify-ui.js && node --check scripts/ui-check.cjs && node --check scripts/main-smoke.cjs",
     "test": "node --test --experimental-test-isolation=none --test-concurrency=1",
-    "verify": "npm run check && npm test",
-    "dist": "electron-builder --win nsis"
+    "check:linux": "node --check scripts/build-linux.js",
+    "verify": "npm run check && npm run check:linux && npm test && npm run test:python",
+    "dist": "electron-builder --win nsis",
+    "dist:linux": "node scripts/build-linux.js",
+    "test:python": "node scripts/verify-python.js",
+    "verify:ui": "node scripts/verify-ui.js"
   },
   "keywords": [
     "electron",
@@ -27,17 +33,32 @@
     "productName": "Meme Builder",
     "files": [
       "package.json",
+      "build/*.ico",
+      "build/*.png",
       "main.js",
       "preload.js",
       "src/**/*",
-      "modules/**/*"
+      "modules/**/*",
+      "!**/*.bak-*",
+      "!**/__pycache__/**/*",
+      "!modules/frame-maker/runtime/Input/**/*",
+      "!modules/frame-maker/runtime/Output/**/*"
     ],
     "extraResources": [
+      {
+        "from": "build",
+        "to": "build",
+        "filter": [
+          "*.ico",
+          "*.png"
+        ]
+      },
       {
         "from": "modules/frame-maker/runtime",
         "to": "frame-maker-runtime",
         "filter": [
           "**/*",
+          "!**/*.bak-*",
           "!__pycache__",
           "!__pycache__/**/*",
           "!Input",
@@ -61,13 +82,43 @@
       "target": [
         "nsis"
       ],
-      "executableName": "Meme Builder"
+      "executableName": "Meme Builder",
+      "icon": "build/icon.ico"
+    },
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "executableName": "meme-builder",
+      "icon": "build/icon.png",
+      "category": "Graphics"
+    },
+    "deb": {
+      "maintainer": "Cracked Egg Productions <rochelle@crackedeggproductions.net>",
+      "depends": [
+        "libgtk-3-0t64",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0t64",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2t64",
+        "libgbm1",
+        "python3",
+        "python3-pil"
+      ]
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     }
   }
 }

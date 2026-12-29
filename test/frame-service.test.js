@@ -5,12 +5,69 @@ const os = require('node:os');
 const path = require('node:path');
 
 const {
+  buildPythonCandidates,
+  coercePreparedSourceBytesToBuffer,
   cleanupTemporaryDirectory,
   createSettingsPayloadFile,
   discoverFontsSync,
   filterFontsForMemeBuilder,
-  isMissingExecutableError
+  getFontSearchDirectories,
+  isMissingExecutableError,
+  normalizePreparedSourceStem
 } = require('../modules/frame-maker/frame-service.js');
+
+test('Linux tries python3 before python while preserving an explicit interpreter', () => {
+  assert.deepEqual(buildPythonCandidates({ platform: 'linux', env: {} }), [
+    { command: 'python3', args: [] },
+    { command: 'python', args: [] }
+  ]);
+  assert.deepEqual(buildPythonCandidates({ platform: 'linux', env: { MEME_BUILDER_PYTHON: '/opt/custom/bin/python' } })[0],
+    { command: '/opt/custom/bin/python', args: [] });
+  assert.deepEqual(buildPythonCandidates({ platform: 'win32', env: {} }), [
+    { command: 'python', args: [] },
+    { command: 'py', args: ['-3'] }
+  ]);
+});
+
+test('Linux font directories respect absolute XDG paths and reject relative overrides', () => {
+  const directories = getFontSearchDirectories({ platform: 'linux', env: {
+    HOME: '/home/ro', XDG_DATA_HOME: '/data/ro', XDG_DATA_DIRS: '/opt/fonts-data:relative:/usr/share'
+  } });
+  assert.equal(directories.includes('/data/ro/fonts'), true);
+  assert.equal(directories.includes('/home/ro/.fonts'), true);
+  assert.equal(directories.includes('/opt/fonts-data/fonts'), true);
+  assert.equal(directories.includes('relative/fonts'), false);
+  assert.equal(getFontSearchDirectories({ platform: 'linux', env: {
+    HOME: '/home/ro', XDG_DATA_HOME: 'relative'
+  } }).includes('/home/ro/.local/share/fonts'), true);
+});
+
+test('Linux font filtering keeps XDG and home fonts with case-sensitive paths', () => {
+  const fonts = [
+    { name: 'Custom Upper', path: '/data/fonts/Custom.ttf' },
+    { name: 'Custom Lower', path: '/data/fonts/custom.ttf' },
+    { name: 'Personal', path: '/home/ro/.fonts/personal.ttf' },
+    { name: 'Other User', path: '/home/robert/.fonts/other.ttf' },
+    { name: 'System', path: '/usr/share/fonts/system.ttf' }
+  ];
+  const filtered = filterFontsForMemeBuilder(fonts, { platform: 'linux', env: {
+    HOME: '/home/ro', XDG_DATA_HOME: '/data'
+  } });
+  assert.deepEqual(filtered.map((font) => font.name), ['Custom Lower', 'Custom Upper', 'Personal']);
+});
+
+test('font discovery searches nested Linux-style directories without duplicates', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'meme-builder-nested-fonts-'));
+  const nestedDir = path.join(tempRoot, 'truetype', 'custom');
+  try {
+    fs.mkdirSync(nestedDir, { recursive: true });
+    fs.writeFileSync(path.join(nestedDir, 'Custom.ttf'), '');
+    const fonts = discoverFontsSync([tempRoot, nestedDir], { platform: 'linux' });
+    assert.deepEqual(fonts.map((font) => font.name), ['Custom']);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
 
 test('discoverFontsSync returns only font files sorted by display name', () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'meme-builder-fonts-'));
@@ -99,4 +156,19 @@ test('isMissingExecutableError treats the Windows Store python stub as missing',
     }),
     true
   );
+});
+
+test('normalizePreparedSourceStem strips unsafe filename characters', () => {
+  assert.equal(
+    normalizePreparedSourceStem('party:time/emoji?.png', 'fallback'),
+    'party-time-emoji-.png'
+  );
+  assert.equal(normalizePreparedSourceStem('', 'fallback'), 'fallback');
+});
+
+test('coercePreparedSourceBytesToBuffer accepts typed arrays', () => {
+  const bytes = new Uint8Array([80, 78, 71]);
+  const buffer = coercePreparedSourceBytesToBuffer(bytes);
+  assert.equal(Buffer.isBuffer(buffer), true);
+  assert.equal(buffer.toString('ascii'), 'PNG');
 });

@@ -1,5 +1,9 @@
 node_modules/
 dist/
+*.bak-*
+__pycache__/
+/.omx/distill/
+/.omx/state/
 
 # Local editor / OS noise
 .DS_Store

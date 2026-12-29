@@ -7,14 +7,11 @@ import math
 import random
 import threading
 from pathlib import Path
-import tkinter as tk
-from tkinter import messagebox
-
-from PIL import Image, ImageDraw, ImageFont, ImageTk
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 APP_VERSION = "2.5.0"
 
-PALETTE = ((0, 0, 0), (255, 255, 255), (255, 0, 0))
+PALETTE = {"black": (0, 0, 0), "white": (255, 255, 255), "red": (255, 0, 0)}
 ALLOWED_INPUT_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 PREVIEW_MAX_SIZE = (520, 520)
 
@@ -288,10 +285,18 @@ def scale_to_fit(img: Image.Image, max_w: int, max_h: int) -> Image.Image:
     return img.resize((nw, nh), Image.LANCZOS)
 
 
-def choose_color_roles() -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
-    colors = list(PALETTE)
-    random.shuffle(colors)
-    return colors[0], colors[1], colors[2]
+def choose_color_roles(
+    background: str = "auto", pattern: str = "auto", border: str = "auto"
+) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+    """Keep explicit choices, including repeats. Auto draws without replacement."""
+    roles = (background, pattern, border)
+    if any(role != "auto" and role not in PALETTE for role in roles):
+        raise ValueError("Choose auto, black, red or white for each frame color.")
+    available = [rgb for name, rgb in PALETTE.items() if name not in roles]
+    random.shuffle(available)
+    colors = iter(available)
+    bg, dots, edge = (next(colors) if name == "auto" else PALETTE[name] for name in roles)
+    return bg, dots, edge
 
 
 def apply_opacity(layer: Image.Image, opacity_percent: int) -> Image.Image:
@@ -611,6 +616,9 @@ def render_frame(
     meme_stroke_color: str = "#000000",
     meme_margin_percent: int = 5,
     caption_boxes: list[dict] | None = None,
+    frame_background_color: str = "auto",
+    frame_pattern_color: str = "auto",
+    frame_border_color: str = "auto",
 ) -> tuple[Image.Image, str]:
     if str(source_mode or "image").strip().lower() == "text":
         src = create_text_card(
@@ -625,7 +633,7 @@ def render_frame(
         if img_path is None:
             raise ValueError("Choose an input image first.")
         with Image.open(img_path) as source:
-            src = source.convert("RGBA")
+            src = ImageOps.exif_transpose(source).convert("RGBA")
 
     src = apply_meme_text(
         src,
@@ -647,7 +655,9 @@ def render_frame(
     cw = max(sw + 2 * bw, int(round(sw * bg_scale)))
     ch = max(sh + 2 * bw, int(round(sh * bg_scale)))
 
-    bg_color, dot_color, border_color = choose_color_roles()
+    bg_color, dot_color, border_color = choose_color_roles(
+        frame_background_color, frame_pattern_color, frame_border_color
+    )
     frame_layer, used_pattern = create_dotted_background(
         (cw, ch),
         bg_color,
@@ -715,6 +725,11 @@ def process_one(
 
 class FrameMakerApp:
     def __init__(self, root: tk.Tk) -> None:
+        global tk, messagebox, ImageTk
+        import tkinter as tk
+        from tkinter import messagebox
+        from PIL import ImageTk
+
         self.root = root
         self.root.title(f"Frame Maker v{APP_VERSION}")
         self.root.geometry("1180x900")
@@ -999,6 +1014,8 @@ class FrameMakerApp:
 
 
 def main() -> None:
+    import tkinter as tk
+
     root = tk.Tk()
     FrameMakerApp(root)
     root.mainloop()
